@@ -142,7 +142,7 @@ public class GeminiClient {
         if (!line.startsWith("data: ")) return;
 
         String data = line.substring(6).trim();
-        if (data.isEmpty()) return;
+        if (data.isEmpty() || "[DONE]".equals(data)) return;
 
         try {
             JsonNode event = objectMapper.readTree(data);

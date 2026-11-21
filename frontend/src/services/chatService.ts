@@ -72,11 +72,11 @@ export const chatService = {
           } else if (line.startsWith('data:')) {
             const payload = line.slice(5).trim();
             if (lastEventName === 'text') {
-              onText(payload);
+              onText(JSON.parse(payload));
             } else if (lastEventName === 'complete') {
               onComplete();
             } else if (lastEventName === 'error') {
-              onError(payload);
+              onError(JSON.parse(payload));
             }
           }
         }

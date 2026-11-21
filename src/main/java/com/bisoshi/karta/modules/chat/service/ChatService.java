@@ -155,11 +155,12 @@ public class ChatService {
                 .orElse(Role.INVITADO);
     }
 
+    @SuppressWarnings("null")
     private void sendEvent(SseEmitter emitter, String eventName, String data) {
         try {
             String safeEventName = eventName != null ? eventName : "message";
             String safeData = data != null ? data : "";
-            emitter.send(SseEmitter.event().name(safeEventName).data(safeData));
+            emitter.send(SseEmitter.event().name(safeEventName).data(objectMapper.writeValueAsString(safeData)));
         } catch (IOException e) {
             emitter.completeWithError(e);
         }
