@@ -1,13 +1,20 @@
 package com.bisoshi.karta.modules.auth.repository;
 
 import com.bisoshi.karta.modules.auth.model.User;
-import org.springframework.data.jpa.repository.JpaRepository;
+import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
+import jakarta.enterprise.context.ApplicationScoped;
+
 import java.util.Optional;
 import java.util.UUID;
 
-public interface UserRepository extends JpaRepository<User, UUID> {
+@ApplicationScoped
+public class UserRepository implements PanacheRepositoryBase<User, UUID> {
 
-    Optional<User> findByEmail(String email);
+    public Optional<User> findByEmail(String email) {
+        return find("email", email).firstResultOptional();
+    }
 
-    boolean existsByEmail(String email);
+    public boolean existsByEmail(String email) {
+        return count("email", email) > 0;
+    }
 }

@@ -14,15 +14,16 @@ import com.bisoshi.karta.modules.project.model.Project;
 import com.bisoshi.karta.modules.project.repository.IncidentRepository;
 import com.bisoshi.karta.modules.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class IncidentService {
 
@@ -31,11 +32,11 @@ public class IncidentService {
     private final ProjectAccessRepository projectAccessRepository;
     private final UserRepository userRepository;
 
-    public IncidentResponse createIncident(@NonNull UUID projectId, CreateIncidentRequest request, Authentication authentication) {
+    public IncidentResponse createIncident(UUID projectId, CreateIncidentRequest request, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -53,15 +54,16 @@ public class IncidentService {
         incident.setIncidentType(request.getIncidentType());
         incident.setReportedBy(userId);
 
-        Incident saved = incidentRepository.save(incident);
+        incidentRepository.persist(incident);
+        Incident saved = incident;
         return mapToIncidentResponse(saved);
     }
 
-    public List<IncidentResponse> getProjectIncidents(@NonNull UUID projectId, Authentication authentication) {
+    public List<IncidentResponse> getProjectIncidents(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -89,23 +91,17 @@ public class IncidentService {
         );
     }
 
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
     }
 
-    private Role getRoleFromAuthentication(Authentication authentication) {
-        return authentication.getAuthorities().stream()
+    private Role getRoleFromAuthentication(SecurityIdentity authentication) {
+        return authentication.getRoles().stream()
                 .findFirst()
-                .map(authority -> {
-                    String roleName = authority.getAuthority();
-                    if (roleName.startsWith("ROLE_")) {
-                        return Role.valueOf(roleName.substring(5));
-                    }
-                    return Role.valueOf(roleName);
-                })
+                .map(Role::valueOf)
                 .orElse(Role.INVITADO);
     }
 }

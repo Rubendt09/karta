@@ -14,15 +14,16 @@ import com.bisoshi.karta.modules.project.model.Project;
 import com.bisoshi.karta.modules.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class ProjectService {
     
@@ -32,12 +33,12 @@ public class ProjectService {
     private final ActivityLogService activityLogService;
     
     @SuppressWarnings("null")
-    public List<ProjectResponse> getAllProjects(Authentication authentication) {
+    public List<ProjectResponse> getAllProjects(SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
         if (role == Role.ADMIN) {
-            return projectRepository.findAll().stream()
+            return projectRepository.listAll().stream()
                     .map(this::mapToProjectResponse)
                     .collect(Collectors.toList());
         }
@@ -52,7 +53,7 @@ public class ProjectService {
                 projectAccessRepository.findByUserId(userId);
 
         List<ProjectResponse> accessibleProjects = projectAccessList.stream()
-                .map(access -> projectRepository.findById(access.getProjectId()))
+                .map(access -> projectRepository.findByIdOptional(access.getProjectId()))
                 .filter(java.util.Optional::isPresent)
                 .map(java.util.Optional::get)
                 .map(this::mapToProjectResponse)
@@ -64,11 +65,11 @@ public class ProjectService {
                 .collect(Collectors.toList());
     }
     
-    public ProjectResponse getProjectById(@NonNull UUID id, Authentication authentication) {
+    public ProjectResponse getProjectById(UUID id, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(id)
+        Project project = projectRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         // Admin can access any project
@@ -89,7 +90,7 @@ public class ProjectService {
         throw new IllegalArgumentException(AppConstants.PROJECT_ACCESS_DENIED);
     }
     
-    public ProjectResponse createProject(CreateProjectRequest request, Authentication authentication) {
+    public ProjectResponse createProject(CreateProjectRequest request, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
         
@@ -103,11 +104,11 @@ public class ProjectService {
         project.setOwnerId(userId);
         project.setStatus(com.bisoshi.karta.modules.project.model.ProjectStatus.ACTIVO);
         
-        project = projectRepository.save(project);
+        projectRepository.persist(project);
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("CREATE")
                 .module("PROJECT")
                 .entityId(project.getId())
@@ -118,11 +119,11 @@ public class ProjectService {
         return mapToProjectResponse(project);
     }
     
-    public ProjectResponse updateProject(@NonNull UUID id, UpdateProjectRequest request, Authentication authentication) {
+    public ProjectResponse updateProject(UUID id, UpdateProjectRequest request, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(id)
+        Project project = projectRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         // Admin can edit any project
@@ -146,18 +147,18 @@ public class ProjectService {
         throw new IllegalArgumentException(AppConstants.PROJECT_ACCESS_DENIED);
     }
 
-    private ProjectResponse updateProjectFields(Project project, UpdateProjectRequest request, Authentication authentication) {
+    private ProjectResponse updateProjectFields(Project project, UpdateProjectRequest request, SecurityIdentity authentication) {
         project.setName(request.getName());
         project.setDescription(request.getDescription());
         if (request.getStatus() != null) {
             project.setStatus(request.getStatus());
         }
 
-        project = projectRepository.save(project);
+        projectRepository.persist(project);
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(getUserIdFromAuthentication(authentication))
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("UPDATE")
                 .module("PROJECT")
                 .entityId(project.getId())
@@ -169,11 +170,11 @@ public class ProjectService {
     }
     
     @SuppressWarnings("null")
-    public void deleteProject(@NonNull UUID id, Authentication authentication) {
+    public void deleteProject(UUID id, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(id)
+        Project project = projectRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         // Admin can delete any project
@@ -194,10 +195,10 @@ public class ProjectService {
         throw new IllegalArgumentException(AppConstants.PROJECT_ACCESS_DENIED);
     }
 
-    private void logProjectDelete(Project project, Authentication authentication) {
+    private void logProjectDelete(Project project, SecurityIdentity authentication) {
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(getUserIdFromAuthentication(authentication))
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("DELETE")
                 .module("PROJECT")
                 .entityId(project.getId())
@@ -206,11 +207,11 @@ public class ProjectService {
                 .build());
     }
     
-    public ProjectResponse updateProjectStatus(@NonNull UUID id, com.bisoshi.karta.modules.project.model.ProjectStatus status, Authentication authentication) {
+    public ProjectResponse updateProjectStatus(UUID id, com.bisoshi.karta.modules.project.model.ProjectStatus status, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(id)
+        Project project = projectRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         // Admin can update status of any project
@@ -234,13 +235,13 @@ public class ProjectService {
         throw new IllegalArgumentException(AppConstants.PROJECT_ACCESS_DENIED);
     }
 
-    private ProjectResponse updateProjectStatusField(Project project, com.bisoshi.karta.modules.project.model.ProjectStatus status, Authentication authentication) {
+    private ProjectResponse updateProjectStatusField(Project project, com.bisoshi.karta.modules.project.model.ProjectStatus status, SecurityIdentity authentication) {
         project.setStatus(status);
-        project = projectRepository.save(project);
+        projectRepository.persist(project);
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(getUserIdFromAuthentication(authentication))
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("STATUS_CHANGE")
                 .module("PROJECT")
                 .entityId(project.getId())
@@ -251,23 +252,17 @@ public class ProjectService {
         return mapToProjectResponse(project);
     }
     
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
     }
     
-    private Role getRoleFromAuthentication(Authentication authentication) {
-        return authentication.getAuthorities().stream()
+    private Role getRoleFromAuthentication(SecurityIdentity authentication) {
+        return authentication.getRoles().stream()
                 .findFirst()
-                .map(authority -> {
-                    String roleName = authority.getAuthority();
-                    if (roleName.startsWith("ROLE_")) {
-                        return Role.valueOf(roleName.substring(5));
-                    }
-                    return Role.valueOf(roleName);
-                })
+                .map(Role::valueOf)
                 .orElse(Role.INVITADO);
     }
     

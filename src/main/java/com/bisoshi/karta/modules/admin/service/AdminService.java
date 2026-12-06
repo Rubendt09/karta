@@ -10,13 +10,13 @@ import com.bisoshi.karta.modules.document.repository.DocumentRepository;
 import com.bisoshi.karta.modules.permission.repository.ProjectAccessRepository;
 import com.bisoshi.karta.modules.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
+import jakarta.enterprise.context.ApplicationScoped;
 
-@Service
+@ApplicationScoped
 @RequiredArgsConstructor
 public class AdminService {
     
@@ -31,14 +31,14 @@ public class AdminService {
         metrics.setTotalUsers(userRepository.count());
         metrics.setTotalProjects(projectRepository.count());
         metrics.setTotalDocuments(documentRepository.count());
-        metrics.setStorageUsed(documentRepository.findAll().stream()
+        metrics.setStorageUsed(documentRepository.listAll().stream()
                 .mapToLong(doc -> doc.getFileSize() != null ? doc.getFileSize() : 0)
                 .sum());
         return metrics;
     }
     
     public List<UserActivity> getUserActivity() {
-        return userRepository.findAll().stream()
+        return userRepository.listAll().stream()
                 .map(user -> {
                     List<ActivityLog> userLogs = activityLogRepository.findByUserIdOrderByTimestampDesc(user.getId());
                     LocalDateTime lastActivity = userLogs.isEmpty()
@@ -55,7 +55,7 @@ public class AdminService {
     }
     
     public List<ProjectSummary> getProjectSummary() {
-        return projectRepository.findAll().stream()
+        return projectRepository.listAll().stream()
                 .map(project -> {
                     Long documentCount = documentRepository.findByProjectId(project.getId()).size() != 0 ? 
                             (long) documentRepository.findByProjectId(project.getId()).size() : 0L;

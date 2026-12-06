@@ -2,16 +2,25 @@ package com.bisoshi.karta.modules.project.repository;
 
 import com.bisoshi.karta.modules.project.model.Project;
 import com.bisoshi.karta.modules.project.model.ProjectStatus;
-import org.springframework.data.jpa.repository.JpaRepository;
+import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
+import jakarta.enterprise.context.ApplicationScoped;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface ProjectRepository extends JpaRepository<Project, UUID> {
+@ApplicationScoped
+public class ProjectRepository implements PanacheRepositoryBase<Project, UUID> {
 
-    List<Project> findByOwnerId(UUID ownerId);
+    public List<Project> findByOwnerId(UUID ownerId) {
+        return list("ownerId", ownerId);
+    }
 
-    List<Project> findByStatus(ProjectStatus status);
+    public List<Project> findByStatus(ProjectStatus status) {
+        return list("status", status);
+    }
 
-    Optional<Project> findByIdAndOwnerId(UUID id, UUID ownerId);
+    public Optional<Project> findByIdAndOwnerId(UUID id, UUID ownerId) {
+        return find("id = ?1 and ownerId = ?2", id, ownerId).firstResultOptional();
+    }
 }

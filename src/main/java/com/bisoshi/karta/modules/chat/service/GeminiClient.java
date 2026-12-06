@@ -8,8 +8,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.net.URI;
@@ -20,25 +18,28 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import jakarta.enterprise.context.ApplicationScoped;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 @Slf4j
-@Component
+@ApplicationScoped
 @RequiredArgsConstructor
 public class GeminiClient {
 
     private final ObjectMapper objectMapper;
 
-    @Value("${gemini.api.key}")
-    private String apiKey;
+    @ConfigProperty(name = "gemini.api.key")
+    private Optional<String> apiKey;
 
-    @Value("${gemini.api.base-url}")
+    @ConfigProperty(name = "gemini.api.base-url")
     private String baseUrl;
 
-    @Value("${gemini.model.default}")
+    @ConfigProperty(name = "gemini.model.default")
     private String defaultModel;
 
     private HttpClient httpClient;
@@ -64,7 +65,7 @@ public class GeminiClient {
     }
 
     public String uploadFile(byte[] fileContent, String mimeType, String displayName) throws IOException, InterruptedException {
-        String startUrl = baseUrl + "/upload/v1beta/files?key=" + apiKey;
+        String startUrl = baseUrl + "/upload/v1beta/files?key=" + apiKey.orElse("");
 
         ObjectNode metadata = objectMapper.createObjectNode();
         metadata.putObject("file").put("display_name", displayName);
@@ -115,7 +116,7 @@ public class GeminiClient {
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(interactionsUrl))
-                .header("x-goog-api-key", apiKey)
+                .header("x-goog-api-key", apiKey.orElse(""))
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofMinutes(5))
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))

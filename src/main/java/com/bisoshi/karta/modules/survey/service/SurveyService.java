@@ -5,10 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import jakarta.transaction.Transactional;
 
 import com.bisoshi.karta.common.constants.AppConstants;
 import com.bisoshi.karta.common.exception.ResourceNotFoundException;
@@ -30,8 +27,11 @@ import com.bisoshi.karta.modules.survey.repository.SurveyAssignmentRepository;
 import com.bisoshi.karta.modules.survey.repository.SurveyRepository;
 
 import lombok.RequiredArgsConstructor;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class SurveyService {
 
@@ -44,16 +44,16 @@ public class SurveyService {
     // User-facing
     // ------------------------------------------------------------------
 
-    public List<SurveyAssignmentResponse> getMySurveys(Authentication authentication) {
+    public List<SurveyAssignmentResponse> getMySurveys(SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         return surveyAssignmentRepository.findByUserId(userId).stream()
                 .map(assignment -> mapToAssignmentResponse(assignment, assignment.getSurveyId()))
                 .collect(Collectors.toList());
     }
 
-    public SurveyAssignmentResponse getSurveyAssignment(@NonNull UUID assignmentId, Authentication authentication) {
+    public SurveyAssignmentResponse getSurveyAssignment(UUID assignmentId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
-        SurveyAssignment assignment = surveyAssignmentRepository.findById(assignmentId)
+        SurveyAssignment assignment = surveyAssignmentRepository.findByIdOptional(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND));
 
         if (!assignment.getUserId().equals(userId)) {
@@ -63,10 +63,10 @@ public class SurveyService {
         return mapToAssignmentResponse(assignment, assignment.getSurveyId());
     }
 
-    public SurveyAssignmentResponse submitSurvey(@NonNull UUID assignmentId, SubmitSurveyRequest request,
-            Authentication authentication) {
+    public SurveyAssignmentResponse submitSurvey(UUID assignmentId, SubmitSurveyRequest request,
+            SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
-        SurveyAssignment assignment = surveyAssignmentRepository.findById(assignmentId)
+        SurveyAssignment assignment = surveyAssignmentRepository.findByIdOptional(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND));
 
         if (!assignment.getUserId().equals(userId)) {
@@ -80,13 +80,13 @@ public class SurveyService {
         assignment.setResponseJson(request.getResponseJson());
         assignment.setStatus(SurveyStatus.COMPLETADA);
         assignment.setCompletedAt(LocalDateTime.now());
-        surveyAssignmentRepository.save(assignment);
+        surveyAssignmentRepository.persist(assignment);
 
         @SuppressWarnings("null")
-        Survey survey = surveyRepository.findById(assignment.getSurveyId()).orElse(null);
+        Survey survey = surveyRepository.findByIdOptional(assignment.getSurveyId()).orElse(null);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("SUBMIT_SURVEY")
                 .module("SURVEY")
                 .entityId(assignment.getId())
@@ -101,19 +101,19 @@ public class SurveyService {
     // Admin
     // ------------------------------------------------------------------
 
-    public SurveyResponse createSurvey(CreateSurveyRequest request, Authentication authentication) {
+    public SurveyResponse createSurvey(CreateSurveyRequest request, SecurityIdentity authentication) {
         Survey survey = new Survey();
         survey.setName(request.getName());
         survey.setDescription(request.getDescription());
         survey.setFormJson(request.getFormJson());
         survey.setActive(true);
 
-        survey = surveyRepository.save(survey);
+        surveyRepository.persist(survey);
 
         UUID userId = getUserIdFromAuthentication(authentication);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("CREATE_SURVEY")
                 .module("SURVEY")
                 .entityId(survey.getId())
@@ -124,9 +124,9 @@ public class SurveyService {
         return mapToSurveyResponse(survey);
     }
 
-    public SurveyResponse updateSurvey(@NonNull UUID surveyId, UpdateSurveyRequest request,
-            Authentication authentication) {
-        Survey survey = surveyRepository.findById(surveyId)
+    public SurveyResponse updateSurvey(UUID surveyId, UpdateSurveyRequest request,
+            SecurityIdentity authentication) {
+        Survey survey = surveyRepository.findByIdOptional(surveyId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND));
 
         survey.setName(request.getName());
@@ -136,12 +136,12 @@ public class SurveyService {
             survey.setActive(request.getActive());
         }
 
-        survey = surveyRepository.save(survey);
+        surveyRepository.persist(survey);
 
         UUID userId = getUserIdFromAuthentication(authentication);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("UPDATE")
                 .module("SURVEY")
                 .entityId(survey.getId())
@@ -153,14 +153,14 @@ public class SurveyService {
     }
 
     @Transactional
-    public void deleteSurvey(@NonNull UUID surveyId, Authentication authentication) {
-        Survey survey = surveyRepository.findById(surveyId)
+    public void deleteSurvey(UUID surveyId, SecurityIdentity authentication) {
+        Survey survey = surveyRepository.findByIdOptional(surveyId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND));
 
         List<SurveyAssignment> assignments = surveyAssignmentRepository.findBySurveyId(surveyId);
         int totalRemovedAssignments = assignments.size();
         if (!assignments.isEmpty()) {
-            surveyAssignmentRepository.deleteAll(assignments);
+            assignments.forEach(surveyAssignmentRepository::delete);
         }
 
         String surveyName = survey.getName();
@@ -169,7 +169,7 @@ public class SurveyService {
         UUID userId = getUserIdFromAuthentication(authentication);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("DELETE")
                 .module("SURVEY")
                 .entityId(surveyId)
@@ -178,12 +178,12 @@ public class SurveyService {
                 .build());
     }
 
-    public int assignSurvey(@NonNull UUID surveyId, AssignSurveyRequest request, Authentication authentication) {
+    public int assignSurvey(UUID surveyId, AssignSurveyRequest request, SecurityIdentity authentication) {
         if (Boolean.TRUE.equals(request.getAssignToAll())) {
             return assignSurveyToAllUsers(surveyId, authentication);
         }
 
-        Survey survey = surveyRepository.findById(surveyId)
+        Survey survey = surveyRepository.findByIdOptional(surveyId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND));
 
         List<UUID> targetUserIds = request.getUserIds() != null ? request.getUserIds() : java.util.Collections.emptyList();
@@ -207,7 +207,7 @@ public class SurveyService {
             if (targetUserId == null) {
                 continue;
             }
-            User user = userRepository.findById(targetUserId).orElse(null);
+            User user = userRepository.findByIdOptional(targetUserId).orElse(null);
             if (user == null || !Boolean.TRUE.equals(user.getActive())) {
                 continue;
             }
@@ -219,14 +219,14 @@ public class SurveyService {
             assignment.setSurveyId(surveyId);
             assignment.setUserId(user.getId());
             assignment.setStatus(SurveyStatus.PENDIENTE);
-            surveyAssignmentRepository.save(assignment);
+            surveyAssignmentRepository.persist(assignment);
             created++;
         }
 
         UUID adminId = getUserIdFromAuthentication(authentication);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(adminId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("ASSIGN_SURVEY")
                 .module("SURVEY")
                 .entityId(survey.getId())
@@ -237,11 +237,11 @@ public class SurveyService {
         return created;
     }
 
-    public int assignSurveyToAllUsers(@NonNull UUID surveyId, Authentication authentication) {
-        Survey survey = surveyRepository.findById(surveyId)
+    public int assignSurveyToAllUsers(UUID surveyId, SecurityIdentity authentication) {
+        Survey survey = surveyRepository.findByIdOptional(surveyId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND));
 
-        List<User> activeUsers = userRepository.findAll().stream()
+        List<User> activeUsers = userRepository.listAll().stream()
                 .filter(user -> Boolean.TRUE.equals(user.getActive()))
                 .collect(Collectors.toList());
 
@@ -256,14 +256,14 @@ public class SurveyService {
             assignment.setSurveyId(surveyId);
             assignment.setUserId(user.getId());
             assignment.setStatus(SurveyStatus.PENDIENTE);
-            surveyAssignmentRepository.save(assignment);
+            surveyAssignmentRepository.persist(assignment);
             created++;
         }
 
         UUID userId = getUserIdFromAuthentication(authentication);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("ASSIGN_SURVEY")
                 .module("SURVEY")
                 .entityId(survey.getId())
@@ -275,13 +275,13 @@ public class SurveyService {
     }
 
     public List<SurveyResponse> getAllSurveys() {
-        return surveyRepository.findAll().stream()
+        return surveyRepository.listAll().stream()
                 .map(this::mapToSurveyResponse)
                 .collect(Collectors.toList());
     }
 
-    public List<AdminSurveyAssignmentResponse> getSurveyResults(@NonNull UUID surveyId) {
-        if (!surveyRepository.existsById(surveyId)) {
+    public List<AdminSurveyAssignmentResponse> getSurveyResults(UUID surveyId) {
+        if (!surveyRepository.findByIdOptional(surveyId).isPresent()) {
             throw new ResourceNotFoundException(AppConstants.SURVEY_NOT_FOUND);
         }
 
@@ -289,7 +289,7 @@ public class SurveyService {
         return assignments.stream()
                 .map(assignment -> {
                     @SuppressWarnings("null")
-                    User user = userRepository.findById(assignment.getUserId()).orElse(null);
+                    User user = userRepository.findByIdOptional(assignment.getUserId()).orElse(null);
                     return new AdminSurveyAssignmentResponse(
                             assignment.getId(),
                             assignment.getSurveyId(),
@@ -309,8 +309,8 @@ public class SurveyService {
     // Helpers
     // ------------------------------------------------------------------
 
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
@@ -318,7 +318,7 @@ public class SurveyService {
 
     private SurveyAssignmentResponse mapToAssignmentResponse(SurveyAssignment assignment, UUID surveyId) {
         @SuppressWarnings("null")
-        Survey survey = surveyRepository.findById(surveyId).orElse(null);
+        Survey survey = surveyRepository.findByIdOptional(surveyId).orElse(null);
         return new SurveyAssignmentResponse(
                 assignment.getId(),
                 assignment.getSurveyId(),

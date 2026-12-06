@@ -5,10 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.stereotype.Service;
+import com.bisoshi.karta.security.PasswordEncoder;
 
 import com.bisoshi.karta.common.constants.AppConstants;
 import com.bisoshi.karta.common.exception.ResourceNotFoundException;
@@ -28,8 +25,12 @@ import com.bisoshi.karta.modules.project.model.Project;
 import com.bisoshi.karta.modules.project.repository.ProjectRepository;
 
 import lombok.RequiredArgsConstructor;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class InvitationService {
 
@@ -40,11 +41,11 @@ public class InvitationService {
     private final PasswordEncoder passwordEncoder;
     private final ActivityLogService activityLogService;
 
-    public List<InvitationResponse> getProjectInvitations(@NonNull UUID projectId, Authentication authentication) {
+    public List<InvitationResponse> getProjectInvitations(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (!canManageInvitations(project, userId, role)) {
@@ -56,19 +57,19 @@ public class InvitationService {
                 .collect(Collectors.toList());
     }
 
-    public List<InvitationResponse> getMyInvitations(Authentication authentication) {
-        String email = authentication.getName();
+    public List<InvitationResponse> getMyInvitations(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         return invitationRepository.findByEmail(email).stream()
                 .map(this::mapToInvitationResponse)
                 .collect(Collectors.toList());
     }
 
-    public InvitationResponse createInvitation(@NonNull UUID projectId, CreateInvitationRequest request,
-            Authentication authentication) {
+    public InvitationResponse createInvitation(UUID projectId, CreateInvitationRequest request,
+            SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (!canManageInvitations(project, userId, role)) {
@@ -105,14 +106,14 @@ public class InvitationService {
             invitation.setCanDeprioritize(request.getCanDeprioritize() != null ? request.getCanDeprioritize() : false);
             invitation.setCanInvite(request.getCanInvite() != null ? request.getCanInvite() : false);
 
-            invitation = invitationRepository.save(invitation);
+            invitationRepository.persist(invitation);
 
             // TODO: Enviar email notificando que fue invitado al proyecto
             System.out.println("Invitation sent to existing user " + request.getEmail());
 
             activityLogService.log(ActivityLogRequest.builder()
                     .userId(userId)
-                    .userEmail(authentication.getName())
+                    .userEmail(authentication.getPrincipal().getName())
                     .action("INVITE")
                     .module("INVITATION")
                     .entityId(invitation.getId())
@@ -132,7 +133,7 @@ public class InvitationService {
             newUser.setRole(Role.INVITADO);
             newUser.setActive(true);
 
-            newUser = userRepository.save(newUser);
+            userRepository.persist(newUser);
 
             // Create invitation record for new user
             Invitation invitation = new Invitation();
@@ -148,14 +149,14 @@ public class InvitationService {
             invitation.setCanDeprioritize(request.getCanDeprioritize() != null ? request.getCanDeprioritize() : false);
             invitation.setCanInvite(request.getCanInvite() != null ? request.getCanInvite() : false);
 
-            invitation = invitationRepository.save(invitation);
+            invitationRepository.persist(invitation);
 
             // TODO: Enviar email con la contraseña temporal
             System.out.println("New user created. Password for " + request.getEmail() + ": " + randomPassword);
 
             activityLogService.log(ActivityLogRequest.builder()
                     .userId(userId)
-                    .userEmail(authentication.getName())
+                    .userEmail(authentication.getPrincipal().getName())
                     .action("INVITE")
                     .module("INVITATION")
                     .entityId(invitation.getId())
@@ -168,11 +169,11 @@ public class InvitationService {
     }
 
     @SuppressWarnings("null")
-    public InvitationResponse acceptInvitation(@NonNull UUID id, Authentication authentication) {
-        Invitation invitation = invitationRepository.findById(id)
+    public InvitationResponse acceptInvitation(UUID id, SecurityIdentity authentication) {
+        Invitation invitation = invitationRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
 
-        String email = authentication.getName();
+        String email = authentication.getPrincipal().getName();
 
         if (!invitation.getEmail().equals(email)) {
             throw new IllegalArgumentException("Email does not match invitation");
@@ -201,13 +202,13 @@ public class InvitationService {
         projectAccess.setCanInvite(invitation.getCanInvite() != null ? invitation.getCanInvite() : false);
         projectAccess.setGrantedBy(invitation.getInvitedBy());
 
-        projectAccessRepository.save(projectAccess);
+        projectAccessRepository.persist(projectAccess);
 
         // Update invitation status
         invitation.setStatus(InvitationStatus.ACEPTADA);
-        invitationRepository.save(invitation);
+        invitationRepository.persist(invitation);
 
-        Project project = projectRepository.findById(invitation.getProjectId())
+        Project project = projectRepository.findByIdOptional(invitation.getProjectId())
                 .orElse(null);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(user.getId())
@@ -223,14 +224,14 @@ public class InvitationService {
     }
 
     @SuppressWarnings("null")
-    public void rejectInvitation(@NonNull UUID id, Authentication authentication) {
+    public void rejectInvitation(UUID id, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Invitation invitation = invitationRepository.findById(id)
+        Invitation invitation = invitationRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
 
-        Project project = projectRepository.findById(invitation.getProjectId())
+        Project project = projectRepository.findByIdOptional(invitation.getProjectId())
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (!canManageInvitations(project, userId, role) && !invitation.getInvitedBy().equals(userId)) {
@@ -238,11 +239,11 @@ public class InvitationService {
         }
 
         invitation.setStatus(InvitationStatus.RECHAZADA);
-        invitationRepository.save(invitation);
+        invitationRepository.persist(invitation);
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("REJECT")
                 .module("INVITATION")
                 .entityId(invitation.getId())
@@ -273,23 +274,17 @@ public class InvitationService {
         return password.toString();
     }
 
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
     }
 
-    private Role getRoleFromAuthentication(Authentication authentication) {
-        return authentication.getAuthorities().stream()
+    private Role getRoleFromAuthentication(SecurityIdentity authentication) {
+        return authentication.getRoles().stream()
                 .findFirst()
-                .map(authority -> {
-                    String roleName = authority.getAuthority();
-                    if (roleName.startsWith("ROLE_")) {
-                        return Role.valueOf(roleName.substring(5));
-                    }
-                    return Role.valueOf(roleName);
-                })
+                .map(Role::valueOf)
                 .orElse(Role.INVITADO);
     }
 

@@ -1,17 +1,25 @@
 package com.bisoshi.karta.modules.document.repository;
 
 import com.bisoshi.karta.modules.document.model.Document;
-import org.springframework.data.jpa.repository.JpaRepository;
+import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
+import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface DocumentRepository extends JpaRepository<Document, UUID> {
+@ApplicationScoped
+public class DocumentRepository implements PanacheRepositoryBase<Document, UUID> {
 
-    List<Document> findByProjectId(UUID projectId);
+    public List<Document> findByProjectId(UUID projectId) {
+        return list("projectId", projectId);
+    }
 
-    List<Document> findByUploadedBy(UUID uploadedBy);
+    public List<Document> findByUploadedBy(UUID uploadedBy) {
+        return list("uploadedBy", uploadedBy);
+    }
 
-    Optional<Document> findByIdAndProjectId(UUID id, UUID projectId);
+    public Optional<Document> findByIdAndProjectId(UUID id, UUID projectId) {
+        return find("id = ?1 and projectId = ?2", id, projectId).firstResultOptional();
+    }
 }

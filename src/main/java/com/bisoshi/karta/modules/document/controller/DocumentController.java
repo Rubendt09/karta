@@ -6,52 +6,58 @@ import com.bisoshi.karta.modules.document.dto.DocumentResponse;
 import com.bisoshi.karta.modules.document.dto.UpdateDocumentRequest;
 import com.bisoshi.karta.modules.document.dto.UploadDocumentRequest;
 import com.bisoshi.karta.modules.document.service.DocumentService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import org.jboss.resteasy.reactive.RestForm;
+import org.jboss.resteasy.reactive.multipart.FileUpload;
 
 import java.util.List;
 import java.util.UUID;
+import jakarta.ws.rs.*;
+import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.security.Authenticated;
+import org.jboss.resteasy.reactive.RestPath;
 
-@RestController
-@RequestMapping("/api/v1/projects/{projectId}/documents")
+@Path("/api/v1/projects/{projectId}/documents")
 @RequiredArgsConstructor
 @Tag(name = "Document Management", description = "Endpoints for document management")
+@Authenticated
 public class DocumentController {
+
+    private final SecurityIdentity authentication;
 
     private final DocumentService documentService;
 
-    @GetMapping
+    @GET
     @Operation(summary = "Get all documents for a project", description = "Get all documents for a project")
-    public ResponseEntity<ResponseDto<List<DocumentResponse>>> getProjectDocuments(
-            @PathVariable @NonNull UUID projectId, Authentication authentication) {
+    public ResponseDto<List<DocumentResponse>> getProjectDocuments(
+            @RestPath UUID projectId) {
         List<DocumentResponse> documents = documentService.getProjectDocuments(projectId, authentication);
-        return ResponseEntity.ok(ResponseDto.success("Documents retrieved successfully", documents));
+        return ResponseDto.success("Documents retrieved successfully", documents);
     }
 
-    @GetMapping("/{id}")
+    @GET
+    @Path("/{id}")
     @Operation(summary = "Get document by ID", description = "Get document by ID")
-    public ResponseEntity<ResponseDto<DocumentResponse>> getDocumentById(@PathVariable @NonNull UUID projectId,
-            @PathVariable @NonNull UUID id, Authentication authentication) {
+    public ResponseDto<DocumentResponse> getDocumentById(@RestPath UUID projectId,
+            @RestPath UUID id) {
         DocumentResponse document = documentService.getDocumentById(id, authentication);
-        return ResponseEntity.ok(ResponseDto.success("Document retrieved successfully", document));
+        return ResponseDto.success("Document retrieved successfully", document);
     }
 
-    @PostMapping
+    @POST
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
     @Operation(summary = "Upload a document to a project", description = "Upload a document to a project")
-    public ResponseEntity<ResponseDto<DocumentResponse>> uploadDocument(
-            @PathVariable @NonNull UUID projectId,
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("name") String name,
-            @RequestParam(value = "priority", required = false) String priority,
-            @RequestParam(value = "description", required = false) String description,
-            Authentication authentication) {
+    public ResponseDto<DocumentResponse> uploadDocument(
+            @RestPath UUID projectId,
+            @RestForm("file") FileUpload file,
+            @RestForm("name") String name,
+            @RestForm("priority") String priority,
+            @RestForm("description") String description) {
 
         UploadDocumentRequest request = new UploadDocumentRequest();
         request.setName(name);
@@ -61,37 +67,39 @@ public class DocumentController {
         }
 
         DocumentResponse document = documentService.uploadDocument(projectId, request, file, authentication);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.DOCUMENT_UPLOADED_SUCCESSFULLY, document));
+        return ResponseDto.success(AppConstants.DOCUMENT_UPLOADED_SUCCESSFULLY, document);
     }
 
-    @PutMapping("/{id}")
+    @PUT
+    @Path("/{id}")
     @Operation(summary = "Update document metadata", description = "Update document metadata")
-    public ResponseEntity<ResponseDto<DocumentResponse>> updateDocument(
-            @PathVariable @NonNull UUID projectId,
-            @PathVariable @NonNull UUID id,
-            @Valid @RequestBody UpdateDocumentRequest request,
-            Authentication authentication) {
+    public ResponseDto<DocumentResponse> updateDocument(
+            @RestPath UUID projectId,
+            @RestPath UUID id,
+            @Valid UpdateDocumentRequest request) {
         DocumentResponse document = documentService.updateDocument(id, request, authentication);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.DOCUMENT_UPDATED_SUCCESSFULLY, document));
+        return ResponseDto.success(AppConstants.DOCUMENT_UPDATED_SUCCESSFULLY, document);
     }
 
-    @GetMapping("/{id}/download")
+    @GET
+    @Path("/{id}/download")
     @Operation(summary = "Download document", description = "Download document file")
-    public ResponseEntity<byte[]> downloadDocument(@PathVariable @NonNull UUID projectId,
-            @PathVariable @NonNull UUID id, Authentication authentication) {
+    public Response downloadDocument(@RestPath UUID projectId,
+            @RestPath UUID id) {
         byte[] fileContent = documentService.downloadDocument(id, authentication);
         DocumentResponse document = documentService.getDocumentById(id, authentication);
-        return ResponseEntity.ok()
+        return Response.ok(fileContent)
                 .header("Content-Disposition", "attachment; filename=\"" + document.getName() + "\"")
                 .header("Content-Type", document.getMimeType())
-                .body(fileContent);
+                .build();
     }
 
-    @DeleteMapping("/{id}")
+    @DELETE
+    @Path("/{id}")
     @Operation(summary = "Delete a document", description = "Delete a document")
-    public ResponseEntity<ResponseDto<Void>> deleteDocument(@PathVariable @NonNull UUID projectId,
-            @PathVariable @NonNull UUID id, Authentication authentication) {
+    public ResponseDto<Void> deleteDocument(@RestPath UUID projectId,
+            @RestPath UUID id) {
         documentService.deleteDocument(id, authentication);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.DOCUMENT_DELETED_SUCCESSFULLY));
+        return ResponseDto.success(AppConstants.DOCUMENT_DELETED_SUCCESSFULLY);
     }
 }

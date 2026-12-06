@@ -17,19 +17,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.sse.Sse;
+import jakarta.ws.rs.sse.SseEventSink;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.UUID;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-@Service
+@ApplicationScoped
 @RequiredArgsConstructor
 public class ChatService {
 
@@ -40,37 +41,34 @@ public class ChatService {
     private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
 
-    @Value("${file.upload-dir}")
+    @ConfigProperty(name = "file.upload-dir")
     private String uploadDir;
 
-    @Value("${gemini.model.default}")
+    @ConfigProperty(name = "gemini.model.default")
     private String defaultModel;
 
     private static final String SYSTEM_PROMPT = "Eres un asistente de IA para un sistema de gestión documental. Responde en español, de manera clara y concisa, basándote únicamente en la información de los documentos proporcionados. Si la respuesta no está en los documentos, indícalo.";
 
-    public SseEmitter chat(@NonNull UUID projectId, ChatMessageRequest request, Authentication authentication) {
+    public void chat(UUID projectId, ChatMessageRequest request, SecurityIdentity authentication,
+            SseEventSink eventSink, Sse sse) {
         validateProjectAccess(projectId, authentication);
-
-        SseEmitter emitter = new SseEmitter(0L);
 
         try {
             ArrayNode input = buildInput(request);
             geminiClient.streamInteraction(defaultModel, input,
-                    text -> sendEvent(emitter, "text", text),
+                    text -> sendEvent(eventSink, sse, "text", text),
                     interactionId -> {
-                        sendEvent(emitter, "complete", interactionId);
-                        emitter.complete();
+                        sendEvent(eventSink, sse, "complete", interactionId);
+                        eventSink.close();
                     },
                     error -> {
-                        sendEvent(emitter, "error", error.getMessage());
-                        emitter.completeWithError(error);
+                        sendEvent(eventSink, sse, "error", error.getMessage());
+                        eventSink.close();
                     });
         } catch (Exception e) {
-            sendEvent(emitter, "error", e.getMessage());
-            emitter.completeWithError(e);
+            sendEvent(eventSink, sse, "error", e.getMessage());
+            eventSink.close();
         }
-
-        return emitter;
     }
 
     private ArrayNode buildInput(ChatMessageRequest request) throws IOException, InterruptedException {
@@ -88,7 +86,7 @@ public class ChatService {
         if (request.getDocumentIds() != null) {
             for (UUID documentId : request.getDocumentIds()) {
                 if (documentId == null) continue;
-                Document document = documentRepository.findById(documentId)
+                Document document = documentRepository.findByIdOptional(documentId)
                         .orElseThrow(() -> new ResourceNotFoundException(AppConstants.DOCUMENT_NOT_FOUND));
 
                 Path filePath = Paths.get(document.getFilePathStorage());
@@ -118,11 +116,11 @@ public class ChatService {
         return node;
     }
 
-    private void validateProjectAccess(@NonNull UUID projectId, Authentication authentication) {
+    private void validateProjectAccess(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -135,34 +133,34 @@ public class ChatService {
         }
     }
 
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
     }
 
-    private Role getRoleFromAuthentication(Authentication authentication) {
-        return authentication.getAuthorities().stream()
+    private Role getRoleFromAuthentication(SecurityIdentity authentication) {
+        return authentication.getRoles().stream()
                 .findFirst()
-                .map(authority -> {
-                    String roleName = authority.getAuthority();
-                    if (roleName.startsWith("ROLE_")) {
-                        return Role.valueOf(roleName.substring(5));
-                    }
-                    return Role.valueOf(roleName);
-                })
+                .map(Role::valueOf)
                 .orElse(Role.INVITADO);
     }
 
-    @SuppressWarnings("null")
-    private void sendEvent(SseEmitter emitter, String eventName, String data) {
+    private void sendEvent(SseEventSink eventSink, Sse sse, String eventName, String data) {
+        if (eventSink.isClosed()) {
+            return;
+        }
         try {
             String safeEventName = eventName != null ? eventName : "message";
             String safeData = data != null ? data : "";
-            emitter.send(SseEmitter.event().name(safeEventName).data(objectMapper.writeValueAsString(safeData)));
+            eventSink.send(sse.newEventBuilder()
+                    .name(safeEventName)
+                    .mediaType(MediaType.TEXT_PLAIN_TYPE)
+                    .data(String.class, objectMapper.writeValueAsString(safeData))
+                    .build());
         } catch (IOException e) {
-            emitter.completeWithError(e);
+            eventSink.close();
         }
     }
 }

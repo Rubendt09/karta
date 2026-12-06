@@ -1,12 +1,5 @@
 package com.bisoshi.karta.modules.auth.controller;
 
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 
 import com.bisoshi.karta.common.constants.AppConstants;
 import com.bisoshi.karta.common.dto.ResponseDto;
@@ -22,95 +15,114 @@ import com.bisoshi.karta.modules.auth.dto.UserResponse;
 import com.bisoshi.karta.modules.auth.dto.VerifyResetCodeRequest;
 import com.bisoshi.karta.modules.auth.service.AuthService;
 
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import jakarta.ws.rs.*;
+import jakarta.annotation.security.PermitAll;
+import io.quarkus.security.Authenticated;
 
-@RestController
-@RequestMapping("/api/v1/auth")
+@Path("/api/v1/auth")
 @RequiredArgsConstructor
 @Tag(name = "Authentication", description = "Endpoints for authentication and user registration")
+@Authenticated
 public class AuthController {
 
     private final AuthService authService;
 
-    @PostMapping("/login")
+    @POST
+    @Path("/login")
+    @PermitAll
     @Operation(summary = "Login user", description = "Login user with email and password")
-    public ResponseEntity<ResponseDto<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseDto<LoginResponse> login(@Valid LoginRequest request) {
         LoginResponse response = authService.login(request);
 
-        return ResponseEntity.ok(ResponseDto.success("Login successful", response));
+        return ResponseDto.success("Login successful", response);
     }
 
-    @PostMapping("/refresh")
+    @POST
+    @Path("/refresh")
+    @PermitAll
     @Operation(summary = "Refresh access token", description = "Issues a new access token using a valid refresh token")
-    public ResponseEntity<ResponseDto<LoginResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+    public ResponseDto<LoginResponse> refresh(@Valid RefreshTokenRequest request) {
         LoginResponse response = authService.refresh(request.getRefreshToken());
 
-        return ResponseEntity.ok(ResponseDto.success("Token refreshed", response));
+        return ResponseDto.success("Token refreshed", response);
     }
 
-    @PostMapping("/logout")
+    @POST
+    @Path("/logout")
     @Operation(summary = "Logout user", description = "Records the logout event for the authenticated user")
-    public ResponseEntity<ResponseDto<Void>> logout() {
+    public ResponseDto<Void> logout() {
         authService.logout();
 
-        return ResponseEntity.ok(ResponseDto.success("Logout successful"));
+        return ResponseDto.success("Logout successful");
     }
 
-    @PostMapping("/register-invited")
+    @POST
+    @Path("/register-invited")
+    @PermitAll
     @Operation(summary = "Register invited user withadmin temporary password", description = "Register invited user with temporary password")
-    public ResponseEntity<ResponseDto<UserResponse>> registerInvited(
-            @Valid @RequestBody RegisterInvitedRequest request) {
+    public ResponseDto<UserResponse> registerInvited(
+            @Valid RegisterInvitedRequest request) {
         UserResponse response = authService.registerInvitedUser(request);
-        return ResponseEntity.ok(ResponseDto.success("Invited user registered successfully", response));
+        return ResponseDto.success("Invited user registered successfully", response);
     }
 
-    @GetMapping("/me")
+    @GET
+    @Path("/me")
     @Operation(summary = "Get current user", description = "Get the authenticated user profile")
-    public ResponseEntity<ResponseDto<UserResponse>> getCurrentUser() {
+    public ResponseDto<UserResponse> getCurrentUser() {
         UserResponse response = authService.getCurrentUser();
-        return ResponseEntity.ok(ResponseDto.success("User profile retrieved successfully", response));
+        return ResponseDto.success("User profile retrieved successfully", response);
     }
 
-    @PutMapping("/me")
+    @PUT
+    @Path("/me")
     @Operation(summary = "Update current user", description = "Update the authenticated user profile")
-    public ResponseEntity<ResponseDto<UserResponse>> updateCurrentUser(
-            @Valid @RequestBody UpdateProfileRequest request) {
+    public ResponseDto<UserResponse> updateCurrentUser(
+            @Valid UpdateProfileRequest request) {
         UserResponse response = authService.updateCurrentUser(request);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.PROFILE_UPDATED_SUCCESSFULLY, response));
+        return ResponseDto.success(AppConstants.PROFILE_UPDATED_SUCCESSFULLY, response);
     }
 
-    @PutMapping("/change-password")
+    @PUT
+    @Path("/change-password")
     @Operation(summary = "Change password", description = "Change the authenticated user's password")
-    public ResponseEntity<ResponseDto<Void>> changePassword(
-            @Valid @RequestBody ChangePasswordRequest request) {
+    public ResponseDto<Void> changePassword(
+            @Valid ChangePasswordRequest request) {
         authService.changePassword(request);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.PASSWORD_CHANGED_SUCCESSFULLY));
+        return ResponseDto.success(AppConstants.PASSWORD_CHANGED_SUCCESSFULLY);
     }
 
-    @PostMapping("/forgot-password")
+    @POST
+    @Path("/forgot-password")
+    @PermitAll
     @Operation(summary = "Request password recovery code", description = "Generate a random recovery code and print it to the application console")
-    public ResponseEntity<ResponseDto<Void>> forgotPassword(
-            @Valid @RequestBody ForgotPasswordRequest request) {
+    public ResponseDto<Void> forgotPassword(
+            @Valid ForgotPasswordRequest request) {
         authService.forgotPassword(request);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.PASSWORD_RESET_CODE_SENT));
+        return ResponseDto.success(AppConstants.PASSWORD_RESET_CODE_SENT);
     }
 
-    @PostMapping("/verify-reset-code")
+    @POST
+    @Path("/verify-reset-code")
+    @PermitAll
     @Operation(summary = "Verify password recovery code", description = "Verify that the recovery code for the given email is valid and not expired")
-    public ResponseEntity<ResponseDto<Void>> verifyResetCode(
-            @Valid @RequestBody VerifyResetCodeRequest request) {
+    public ResponseDto<Void> verifyResetCode(
+            @Valid VerifyResetCodeRequest request) {
         authService.verifyResetCode(request);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.PASSWORD_RESET_CODE_VERIFIED));
+        return ResponseDto.success(AppConstants.PASSWORD_RESET_CODE_VERIFIED);
     }
 
-    @PostMapping("/reset-password")
+    @POST
+    @Path("/reset-password")
+    @PermitAll
     @Operation(summary = "Reset password with recovery code", description = "Reset user password using the recovery code printed to console")
-    public ResponseEntity<ResponseDto<Void>> resetPassword(
-            @Valid @RequestBody ResetPasswordRequest request) {
+    public ResponseDto<Void> resetPassword(
+            @Valid ResetPasswordRequest request) {
         authService.resetPassword(request);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.PASSWORD_RESET_SUCCESSFULLY));
+        return ResponseDto.success(AppConstants.PASSWORD_RESET_SUCCESSFULLY);
     }
 }

@@ -1,18 +1,29 @@
 package com.bisoshi.karta.modules.invitation.repository;
 
 import com.bisoshi.karta.modules.invitation.model.Invitation;
-import org.springframework.data.jpa.repository.JpaRepository;
+import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
+import jakarta.enterprise.context.ApplicationScoped;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface InvitationRepository extends JpaRepository<Invitation, UUID> {
+@ApplicationScoped
+public class InvitationRepository implements PanacheRepositoryBase<Invitation, UUID> {
 
-    Optional<Invitation> findByEmail(String email);
+    public Optional<Invitation> findByEmail(String email) {
+        return find("email", email).firstResultOptional();
+    }
 
-    List<Invitation> findByProjectId(UUID projectId);
+    public List<Invitation> findByProjectId(UUID projectId) {
+        return list("projectId", projectId);
+    }
 
-    List<Invitation> findByInvitedBy(UUID invitedBy);
+    public List<Invitation> findByInvitedBy(UUID invitedBy) {
+        return list("invitedBy", invitedBy);
+    }
 
-    Optional<Invitation> findByEmailAndProjectId(String email, UUID projectId);
+    public Optional<Invitation> findByEmailAndProjectId(String email, UUID projectId) {
+        return find("email = ?1 and projectId = ?2", email, projectId).firstResultOptional();
+    }
 }

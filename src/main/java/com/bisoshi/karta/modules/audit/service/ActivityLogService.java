@@ -7,25 +7,28 @@ import com.bisoshi.karta.modules.audit.model.ActivityLog;
 import com.bisoshi.karta.modules.audit.repository.ActivityLogRepository;
 import com.bisoshi.karta.modules.auth.model.User;
 import com.bisoshi.karta.modules.auth.repository.UserRepository;
-import jakarta.servlet.http.HttpServletRequest;
+import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.vertx.http.runtime.CurrentVertxRequest;
+import io.vertx.core.http.HttpServerRequest;
+import io.vertx.ext.web.RoutingContext;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Service;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class ActivityLogService {
 
     private final ActivityLogRepository activityLogRepository;
     private final UserRepository userRepository;
+    private final SecurityIdentity securityIdentity;
+    private final CurrentVertxRequest currentVertxRequest;
 
     public void log(ActivityLogRequest request) {
         ActivityLog log = new ActivityLog();
@@ -37,23 +40,22 @@ public class ActivityLogService {
         log.setEntityName(request.getEntityName());
         log.setDescription(request.getDescription());
 
-        HttpServletRequest httpRequest = getCurrentHttpRequest();
+        HttpServerRequest httpRequest = getCurrentHttpRequest();
         if (httpRequest != null) {
             log.setIpAddress(getClientIpAddress(httpRequest));
             log.setUserAgent(httpRequest.getHeader("User-Agent"));
         }
 
-        activityLogRepository.save(log);
+        activityLogRepository.persist(log);
     }
 
     @SuppressWarnings("null")
     public void logCurrentUser(String action, String module, UUID entityId, String entityName, String description) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         UUID userId = null;
         String userEmail = null;
 
-        if (authentication != null && authentication.isAuthenticated()) {
-            userEmail = authentication.getName();
+        if (!securityIdentity.isAnonymous()) {
+            userEmail = securityIdentity.getPrincipal().getName();
             userId = userRepository.findByEmail(userEmail)
                     .map(User::getId)
                     .orElse(null);
@@ -135,16 +137,16 @@ public class ActivityLogService {
         );
     }
 
-    private HttpServletRequest getCurrentHttpRequest() {
+    private HttpServerRequest getCurrentHttpRequest() {
         try {
-            ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-            return attributes != null ? attributes.getRequest() : null;
+            RoutingContext context = currentVertxRequest.getCurrent();
+            return context != null ? context.request() : null;
         } catch (Exception e) {
             return null;
         }
     }
 
-    private String getClientIpAddress(HttpServletRequest request) {
+    private String getClientIpAddress(HttpServerRequest request) {
         String[] headers = {
                 "X-Forwarded-For",
                 "X-Real-IP",
@@ -159,6 +161,6 @@ public class ActivityLogService {
             }
         }
 
-        return request.getRemoteAddr();
+        return request.remoteAddress() != null ? request.remoteAddress().host() : null;
     }
 }

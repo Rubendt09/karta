@@ -19,18 +19,17 @@ import com.bisoshi.karta.modules.auth.repository.UserRepository;
 import com.bisoshi.karta.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.stereotype.Service;
+import com.bisoshi.karta.common.exception.BadCredentialsException;
+import com.bisoshi.karta.security.PasswordEncoder;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
+import io.quarkus.security.identity.SecurityIdentity;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 @Slf4j
 public class AuthService {
@@ -40,16 +39,20 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
-    private final AuthenticationManager authenticationManager;
+    private final SecurityIdentity securityIdentity;
     private final ActivityLogService activityLogService;
     
     public LoginResponse login(LoginRequest request) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
-        );
-        
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BadCredentialsException(AppConstants.INVALID_CREDENTIALS));
+
+        if (Boolean.FALSE.equals(user.getActive())) {
+            throw new BadCredentialsException(AppConstants.USER_INACTIVE);
+        }
+
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            throw new BadCredentialsException(AppConstants.INVALID_CREDENTIALS);
+        }
         
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(user.getId())
@@ -99,7 +102,7 @@ public class AuthService {
         user.setRole(Role.INVITADO);
         user.setActive(true);
         
-        user = userRepository.save(user);
+        userRepository.persist(user);
         
         // TODO: Enviar email con la contraseña temporal
         System.out.println("Temporary password for " + request.getEmail() + ": " + temporaryPassword);
@@ -121,7 +124,7 @@ public class AuthService {
 
         user.setName(request.getName());
         user.setEmail(request.getEmail());
-        user = userRepository.save(user);
+        userRepository.persist(user);
 
         return mapToUserResponse(user);
     }
@@ -138,7 +141,7 @@ public class AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
-        userRepository.save(user);
+        userRepository.persist(user);
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(user.getId())
@@ -165,7 +168,7 @@ public class AuthService {
 
         user.setResetCode(passwordEncoder.encode(recoveryCode));
         user.setResetCodeExpiresAt(expiresAt);
-        userRepository.save(user);
+        userRepository.persist(user);
 
         // TODO: Enviar email con el código de recuperación
         log.info("==================================================");
@@ -212,7 +215,7 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         user.setResetCode(null);
         user.setResetCodeExpiresAt(null);
-        userRepository.save(user);
+        userRepository.persist(user);
 
         log.info("Password successfully reset for user: {}", user.getEmail());
 
@@ -242,17 +245,10 @@ public class AuthService {
     }
 
     private User getAuthenticatedUser() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
+        if (securityIdentity.isAnonymous()) {
             throw new BadCredentialsException(AppConstants.USER_NOT_FOUND);
         }
-        Object principal = authentication.getPrincipal();
-        String email;
-        if (principal instanceof UserDetails) {
-            email = ((UserDetails) principal).getUsername();
-        } else {
-            email = principal.toString();
-        }
+        String email = securityIdentity.getPrincipal().getName();
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new BadCredentialsException(AppConstants.USER_NOT_FOUND));
     }

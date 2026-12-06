@@ -18,11 +18,7 @@ import com.bisoshi.karta.modules.permission.repository.ProjectAccessRepository;
 import com.bisoshi.karta.modules.project.model.Project;
 import com.bisoshi.karta.modules.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
+import org.jboss.resteasy.reactive.multipart.FileUpload;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -31,8 +27,13 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class DocumentService {
 
@@ -42,14 +43,14 @@ public class DocumentService {
     private final UserRepository userRepository;
     private final ActivityLogService activityLogService;
 
-    @Value("${file.upload-dir}")
+    @ConfigProperty(name = "file.upload-dir")
     private String uploadDir;
 
-    public List<DocumentResponse> getProjectDocuments(@NonNull UUID projectId, Authentication authentication) {
+    public List<DocumentResponse> getProjectDocuments(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -67,14 +68,14 @@ public class DocumentService {
     }
 
     @SuppressWarnings("null")
-    public DocumentResponse getDocumentById(@NonNull UUID id, Authentication authentication) {
+    public DocumentResponse getDocumentById(UUID id, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Document document = documentRepository.findById(id)
+        Document document = documentRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.DOCUMENT_NOT_FOUND));
 
-        Project project = projectRepository.findById(document.getProjectId())
+        Project project = projectRepository.findByIdOptional(document.getProjectId())
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -89,12 +90,12 @@ public class DocumentService {
         return mapToDocumentResponse(document);
     }
 
-    public DocumentResponse uploadDocument(@NonNull UUID projectId, UploadDocumentRequest request, MultipartFile file,
-            Authentication authentication) {
+    public DocumentResponse uploadDocument(UUID projectId, UploadDocumentRequest request, FileUpload file,
+            SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -107,26 +108,26 @@ public class DocumentService {
         }
 
         try {
-            String fileName = UUID.randomUUID() + "_" + file.getOriginalFilename();
+            String fileName = UUID.randomUUID() + "_" + file.fileName();
             Path filePath = Paths.get(uploadDir, fileName);
             Files.createDirectories(filePath.getParent());
-            Files.write(filePath, file.getBytes());
+            Files.copy(file.uploadedFile(), filePath);
 
             Document document = new Document();
             document.setProjectId(projectId);
             document.setName(request.getName());
             document.setDescription(request.getDescription());
             document.setFilePathStorage(filePath.toString());
-            document.setFileSize(file.getSize());
-            document.setMimeType(file.getContentType());
+            document.setFileSize(file.size());
+            document.setMimeType(file.contentType());
             document.setUploadedBy(userId);
             document.setPriority(request.getPriority() != null ? request.getPriority() : Priority.MEDIA);
 
-            document = documentRepository.save(document);
+            documentRepository.persist(document);
 
             activityLogService.log(ActivityLogRequest.builder()
                     .userId(userId)
-                    .userEmail(authentication.getName())
+                    .userEmail(authentication.getPrincipal().getName())
                     .action("CREATE")
                     .module("DOCUMENT")
                     .entityId(document.getId())
@@ -141,15 +142,15 @@ public class DocumentService {
     }
 
     @SuppressWarnings("null")
-    public DocumentResponse updateDocument(@NonNull UUID id, UpdateDocumentRequest request,
-            Authentication authentication) {
+    public DocumentResponse updateDocument(UUID id, UpdateDocumentRequest request,
+            SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Document document = documentRepository.findById(id)
+        Document document = documentRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.DOCUMENT_NOT_FOUND));
 
-        Project project = projectRepository.findById(document.getProjectId())
+        Project project = projectRepository.findByIdOptional(document.getProjectId())
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -169,11 +170,11 @@ public class DocumentService {
             document.setDescription(request.getDescription());
         }
 
-        document = documentRepository.save(document);
+        documentRepository.persist(document);
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("UPDATE")
                 .module("DOCUMENT")
                 .entityId(document.getId())
@@ -185,14 +186,14 @@ public class DocumentService {
     }
 
     @SuppressWarnings("null")
-    public void deleteDocument(@NonNull UUID id, Authentication authentication) {
+    public void deleteDocument(UUID id, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Document document = documentRepository.findById(id)
+        Document document = documentRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.DOCUMENT_NOT_FOUND));
 
-        Project project = projectRepository.findById(document.getProjectId())
+        Project project = projectRepository.findByIdOptional(document.getProjectId())
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -213,7 +214,7 @@ public class DocumentService {
 
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("DELETE")
                 .module("DOCUMENT")
                 .entityId(document.getId())
@@ -225,14 +226,14 @@ public class DocumentService {
     }
 
     @SuppressWarnings("null")
-    public byte[] downloadDocument(@NonNull UUID id, Authentication authentication) {
+    public byte[] downloadDocument(UUID id, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Document document = documentRepository.findById(id)
+        Document document = documentRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.DOCUMENT_NOT_FOUND));
 
-        Project project = projectRepository.findById(document.getProjectId())
+        Project project = projectRepository.findByIdOptional(document.getProjectId())
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -252,23 +253,17 @@ public class DocumentService {
         }
     }
 
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
     }
 
-    private Role getRoleFromAuthentication(Authentication authentication) {
-        return authentication.getAuthorities().stream()
+    private Role getRoleFromAuthentication(SecurityIdentity authentication) {
+        return authentication.getRoles().stream()
                 .findFirst()
-                .map(authority -> {
-                    String roleName = authority.getAuthority();
-                    if (roleName.startsWith("ROLE_")) {
-                        return Role.valueOf(roleName.substring(5));
-                    }
-                    return Role.valueOf(roleName);
-                })
+                .map(Role::valueOf)
                 .orElse(Role.INVITADO);
     }
 

@@ -7,65 +7,71 @@ import com.bisoshi.karta.modules.permission.dto.ProjectAccessResponse;
 import com.bisoshi.karta.modules.permission.dto.UpdateAccessRequest;
 import com.bisoshi.karta.modules.permission.dto.UserPermissionsResponse;
 import com.bisoshi.karta.modules.permission.service.PermissionService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
+import jakarta.ws.rs.*;
+import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.security.Authenticated;
+import org.jboss.resteasy.reactive.RestPath;
 
-@RestController
-@RequestMapping("/api/v1/projects/{projectId}/access")
+@Path("/api/v1/projects/{projectId}/access")
 @RequiredArgsConstructor
 @Tag(name = "Permission Management", description = "Endpoints for project access management")
+@Authenticated
 public class PermissionController {
+
+    private final SecurityIdentity authentication;
     
     private final PermissionService permissionService;
     
-    @GetMapping
+    @GET
     @Operation(summary = "Get all accesses for a project", description = "Get all accesses for a project")
-    public ResponseEntity<ResponseDto<List<ProjectAccessResponse>>> getProjectAccesses(@PathVariable @NonNull UUID projectId, Authentication authentication) {
+    public ResponseDto<List<ProjectAccessResponse>> getProjectAccesses(@RestPath UUID projectId) {
         List<ProjectAccessResponse> accesses = permissionService.getProjectAccesses(projectId, authentication);
-        return ResponseEntity.ok(ResponseDto.success("Accesses retrieved successfully", accesses));
+        return ResponseDto.success("Accesses retrieved successfully", accesses);
     }
     
-    @GetMapping("/users/{userId}")
+    @GET
+    @Path("/users/{userId}")
     @Operation(summary = "Get user access for a project", description = "Get user access for a project")
-    public ResponseEntity<ResponseDto<ProjectAccessResponse>> getUserAccess(@PathVariable @NonNull UUID projectId, @PathVariable @NonNull UUID userId, Authentication authentication) {
+    public ResponseDto<ProjectAccessResponse> getUserAccess(@RestPath UUID projectId, @RestPath UUID userId) {
         ProjectAccessResponse access = permissionService.getUserAccess(projectId, userId, authentication);
-        return ResponseEntity.ok(ResponseDto.success("Access retrieved successfully", access));
+        return ResponseDto.success("Access retrieved successfully", access);
     }
     
-    @GetMapping("/me")
+    @GET
+    @Path("/me")
     @Operation(summary = "Get current user permissions for a project", description = "Get current user permissions for a project")
-    public ResponseEntity<ResponseDto<UserPermissionsResponse>> getMyPermissions(@PathVariable @NonNull UUID projectId, Authentication authentication) {
+    public ResponseDto<UserPermissionsResponse> getMyPermissions(@RestPath UUID projectId) {
         UserPermissionsResponse permissions = permissionService.getUserPermissions(projectId, authentication);
-        return ResponseEntity.ok(ResponseDto.success("My permissions retrieved successfully", permissions));
+        return ResponseDto.success("My permissions retrieved successfully", permissions);
     }
     
-    @PostMapping
+    @POST
     @Operation(summary = "Grant access to a project", description = "Grant access to a project")
-    public ResponseEntity<ResponseDto<ProjectAccessResponse>> grantAccess(@PathVariable @NonNull UUID projectId, @Valid @RequestBody GrantAccessRequest request, Authentication authentication) {
+    public ResponseDto<ProjectAccessResponse> grantAccess(@RestPath UUID projectId, @Valid GrantAccessRequest request) {
         ProjectAccessResponse access = permissionService.grantAccess(projectId, request, authentication);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.ACCESS_GRANTED_SUCCESSFULLY, access));
+        return ResponseDto.success(AppConstants.ACCESS_GRANTED_SUCCESSFULLY, access);
     }
     
-    @PutMapping("/users/{userId}")
+    @PUT
+    @Path("/users/{userId}")
     @Operation(summary = "Update user access for a project", description = "Update user access for a project")
-    public ResponseEntity<ResponseDto<ProjectAccessResponse>> updateAccess(@PathVariable @NonNull UUID projectId, @PathVariable @NonNull UUID userId, @RequestBody UpdateAccessRequest request, Authentication authentication) {
+    public ResponseDto<ProjectAccessResponse> updateAccess(@RestPath UUID projectId, @RestPath UUID userId, UpdateAccessRequest request) {
         ProjectAccessResponse access = permissionService.updateAccess(projectId, userId, request, authentication);
-        return ResponseEntity.ok(ResponseDto.success("Access updated successfully", access));
+        return ResponseDto.success("Access updated successfully", access);
     }
     
-    @DeleteMapping("/users/{userId}")
+    @DELETE
+    @Path("/users/{userId}")
     @Operation(summary = "Revoke user access from a project", description = "Revoke user access from a project")
-    public ResponseEntity<ResponseDto<Void>> revokeAccess(@PathVariable @NonNull UUID projectId, @PathVariable @NonNull UUID userId, Authentication authentication) {
+    public ResponseDto<Void> revokeAccess(@RestPath UUID projectId, @RestPath UUID userId) {
         permissionService.revokeAccess(projectId, userId, authentication);
-        return ResponseEntity.ok(ResponseDto.success(AppConstants.ACCESS_REVOKED_SUCCESSFULLY));
+        return ResponseDto.success(AppConstants.ACCESS_REVOKED_SUCCESSFULLY);
     }
 }

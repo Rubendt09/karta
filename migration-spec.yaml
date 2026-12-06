@@ -1,0 +1,49 @@
+project:
+  name: karta-quarkus
+  source_path: /Users/rubendt/Desktop/karta (git branch main)
+  target_path: /Users/rubendt/Desktop/karta (git branch quarkus-migration)
+
+source_technology:
+  spring_boot_version: "3.2.1"
+  java_version: "21"
+  build_tool: "Maven"
+
+target_technology:
+  quarkus_version: "3.40.2"
+  java_version: "21"
+  build_tool: "Maven"
+
+detected_features:
+  spring_web: true
+  spring_data_jpa: true
+  spring_security: true
+  spring_kafka: false
+  spring_rabbitmq: false
+  spring_jms: false
+  spring_scheduled: false
+  spring_cache: false
+  reactive_web: false
+  rxjava: false
+  view_layer: false
+
+decisions:
+  strategy: "full-quarkus"
+  strategy_source: "forced"
+  quarkus_version_source: "user"
+  java_version_source: "default"
+  reactive_model: "none"
+  reactive_model_source: "default"
+  persistence: "panache-repository"
+  persistence_source: "user"
+  rest_framework: "quarkus-rest"
+  rest_framework_source: "default"
+  messaging_transport: "none"
+  messaging_transport_source: "default"
+  view_layer: "none"
+  view_layer_source: "default"
+  security_approach: "jwt"
+  security_approach_source: "user"
+
+metadata:
+  complexity: "high"
+  generatedAt: "2026-12-04T17:35:02Z"

@@ -1,104 +1,72 @@
 package com.bisoshi.karta.security;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
-import io.jsonwebtoken.security.Keys;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.stereotype.Service;
+import com.bisoshi.karta.common.exception.InvalidTokenException;
+import com.bisoshi.karta.modules.auth.model.User;
+import io.smallrye.jwt.auth.principal.JWTParser;
+import io.smallrye.jwt.auth.principal.ParseException;
+import io.smallrye.jwt.build.Jwt;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.jwt.JsonWebToken;
 
-import java.security.Key;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.Function;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Set;
 
-@Service
+@ApplicationScoped
 public class JwtService {
 
-    private static final String CLAIM_TYPE = "type";
-    private static final String TYPE_ACCESS = "access";
+    public static final String CLAIM_TYPE = "type";
+    public static final String TYPE_ACCESS = "access";
     private static final String TYPE_REFRESH = "refresh";
-    
-    @Value("${jwt.secret}")
-    private String secret;
-    
-    @Value("${jwt.expiration}")
-    private Long expiration;
 
-    @Value("${jwt.refresh-expiration}")
-    private Long refreshExpiration;
-    
-    @SuppressWarnings("null")
-    public String extractUsername(String token) {
-        return extractClaim(token, Claims::getSubject);
-    }
-    
-    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = extractAllClaims(token);
-        return claimsResolver.apply(claims);
-    }
-    
-    public String generateToken(UserDetails userDetails) {
-        return generateToken(new HashMap<>(), userDetails);
-    }
-    
-    public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
-        return buildToken(extraClaims, userDetails, expiration, TYPE_ACCESS);
+    @ConfigProperty(name = "jwt.secret")
+    String secret;
+
+    @ConfigProperty(name = "jwt.expiration")
+    Long expiration;
+
+    @ConfigProperty(name = "jwt.refresh-expiration")
+    Long refreshExpiration;
+
+    @Inject
+    JWTParser jwtParser;
+
+    public String generateToken(User user) {
+        return buildToken(user, expiration, TYPE_ACCESS);
     }
 
-    public String generateRefreshToken(UserDetails userDetails) {
-        return buildToken(new HashMap<>(), userDetails, refreshExpiration, TYPE_REFRESH);
-    }
-
-    public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername()))
-                && TYPE_ACCESS.equals(extractClaim(token, claims -> claims.get(CLAIM_TYPE, String.class)))
-                && !isTokenExpired(token);
+    public String generateRefreshToken(User user) {
+        return buildToken(user, refreshExpiration, TYPE_REFRESH);
     }
 
     public String extractRefreshSubject(String token) {
-        final Claims claims = extractAllClaims(token);
-        if (!TYPE_REFRESH.equals(claims.get(CLAIM_TYPE, String.class))) {
-            throw new JwtException("El token no es un refresh token");
+        try {
+            JsonWebToken jwt = jwtParser.verify(token, secretKey(secret));
+            if (!TYPE_REFRESH.equals(jwt.getClaim(CLAIM_TYPE))) {
+                throw new InvalidTokenException("El token no es un refresh token");
+            }
+            return jwt.getSubject();
+        } catch (ParseException e) {
+            throw new InvalidTokenException(e.getMessage());
         }
-        return claims.getSubject();
     }
 
-    private String buildToken(Map<String, Object> extraClaims, UserDetails userDetails, long ttl, String type) {
-        Map<String, Object> claims = new HashMap<>(extraClaims);
-        claims.put(CLAIM_TYPE, type);
-        return Jwts.builder()
-                .setClaims(claims)
-                .setSubject(userDetails.getUsername())
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() + ttl))
-                .signWith(getSignInKey(), SignatureAlgorithm.HS256)
-                .compact();
+    private String buildToken(User user, long ttl, String type) {
+        Instant now = Instant.now();
+        return Jwt.subject(user.getEmail())
+                .upn(user.getEmail())
+                .groups(Set.of(user.getRole().name()))
+                .claim(CLAIM_TYPE, type)
+                .issuedAt(now)
+                .expiresAt(now.plusMillis(ttl))
+                .signWithSecret(secret);
     }
-    
-    private boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
-    }
-    
-    @SuppressWarnings("null")
-    private Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
-    }
-    
-    private Claims extractAllClaims(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(getSignInKey())
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-    }
-    
-    private Key getSignInKey() {
-        byte[] keyBytes = secret.getBytes();
-        return Keys.hmacShaKeyFor(keyBytes);
+
+    static SecretKey secretKey(String secret) {
+        return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
     }
 }

@@ -1,7 +1,7 @@
 {
   "uid": "karta-metrics",
   "title": "Karta - Métricas de API",
-  "tags": ["karta", "spring-boot"],
+  "tags": ["karta", "quarkus"],
   "timezone": "browser",
   "schemaVersion": 39,
   "refresh": "5s",

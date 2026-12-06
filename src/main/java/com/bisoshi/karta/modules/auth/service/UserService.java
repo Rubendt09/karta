@@ -9,15 +9,16 @@ import com.bisoshi.karta.modules.auth.model.User;
 import com.bisoshi.karta.modules.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.lang.NonNull;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.stereotype.Service;
+import com.bisoshi.karta.security.PasswordEncoder;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class UserService {
     
@@ -26,13 +27,13 @@ public class UserService {
     private final ActivityLogService activityLogService;
     
     public List<UserResponse> getAllUsers() {
-        return userRepository.findAll().stream()
+        return userRepository.listAll().stream()
                 .map(this::mapToUserResponse)
                 .collect(Collectors.toList());
     }
     
-    public UserResponse getUserById(@NonNull UUID id) {
-        User user = userRepository.findById(id)
+    public UserResponse getUserById(UUID id) {
+        User user = userRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return mapToUserResponse(user);
     }
@@ -49,7 +50,7 @@ public class UserService {
         user.setRole(request.getRole());
         user.setActive(true);
         
-        user = userRepository.save(user);
+        userRepository.persist(user);
 
         activityLogService.logCurrentUser("CREATE", "USER", user.getId(), user.getName(),
                 "Creó el usuario " + user.getEmail() + " con rol " + user.getRole());
@@ -57,8 +58,8 @@ public class UserService {
         return mapToUserResponse(user);
     }
     
-    public UserResponse updateUser(@NonNull UUID id, RegisterRequest request) {
-        User user = userRepository.findById(id)
+    public UserResponse updateUser(UUID id, RegisterRequest request) {
+        User user = userRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         
         if (!user.getEmail().equals(request.getEmail()) && userRepository.existsByEmail(request.getEmail())) {
@@ -72,7 +73,7 @@ public class UserService {
         user.setName(request.getName());
         user.setRole(request.getRole());
         
-        user = userRepository.save(user);
+        userRepository.persist(user);
 
         activityLogService.logCurrentUser("UPDATE", "USER", user.getId(), user.getName(),
                 "Actualizó el usuario " + user.getEmail());
@@ -80,21 +81,21 @@ public class UserService {
         return mapToUserResponse(user);
     }
     
-    public void deleteUser(@NonNull UUID id) {
-        User user = userRepository.findById(id)
+    public void deleteUser(UUID id) {
+        User user = userRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         user.setActive(false);
-        userRepository.save(user);
+        userRepository.persist(user);
 
         activityLogService.logCurrentUser("DELETE", "USER", user.getId(), user.getName(),
                 "Desactivó el usuario " + user.getEmail());
     }
 
-    public UserResponse reactivateUser(@NonNull UUID id) {
-        User user = userRepository.findById(id)
+    public UserResponse reactivateUser(UUID id) {
+        User user = userRepository.findByIdOptional(id)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         user.setActive(true);
-        user = userRepository.save(user);
+        userRepository.persist(user);
 
         activityLogService.logCurrentUser("UPDATE", "USER", user.getId(), user.getName(),
                 "Reactivó el usuario " + user.getEmail());

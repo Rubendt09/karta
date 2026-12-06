@@ -17,15 +17,16 @@ import com.bisoshi.karta.modules.project.model.Project;
 import com.bisoshi.karta.modules.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.lang.NonNull;
-import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
-@Service
+@ApplicationScoped
+@Transactional
 @RequiredArgsConstructor
 public class PermissionService {
     
@@ -34,11 +35,11 @@ public class PermissionService {
     private final UserRepository userRepository;
     private final ActivityLogService activityLogService;
     
-    public List<ProjectAccessResponse> getProjectAccesses(@NonNull UUID projectId, Authentication authentication) {
+    public List<ProjectAccessResponse> getProjectAccesses(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
         
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
         
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -51,11 +52,11 @@ public class PermissionService {
     }
     
     @SuppressWarnings("null")
-    public ProjectAccessResponse grantAccess(@NonNull UUID projectId, GrantAccessRequest request, Authentication authentication) {
+    public ProjectAccessResponse grantAccess(UUID projectId, GrantAccessRequest request, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
         
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
         
         if (role != Role.ADMIN && !project.getOwnerId().equals(userId)) {
@@ -76,12 +77,12 @@ public class PermissionService {
         projectAccess.setCanInvite(request.getCanInvite());
         projectAccess.setGrantedBy(userId);
         
-        projectAccess = projectAccessRepository.save(projectAccess);
+        projectAccessRepository.persist(projectAccess);
 
-        User grantedUser = userRepository.findById(request.getUserId()).orElse(null);
+        User grantedUser = userRepository.findByIdOptional(request.getUserId()).orElse(null);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(userId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("GRANT")
                 .module("PERMISSION")
                 .entityId(projectAccess.getId())
@@ -93,11 +94,11 @@ public class PermissionService {
     }
     
     @SuppressWarnings("null")
-    public ProjectAccessResponse updateAccess(@NonNull UUID projectId, @NonNull UUID userId, UpdateAccessRequest request, Authentication authentication) {
+    public ProjectAccessResponse updateAccess(UUID projectId, UUID userId, UpdateAccessRequest request, SecurityIdentity authentication) {
         UUID currentUserId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
         
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
         
         if (role != Role.ADMIN && !project.getOwnerId().equals(currentUserId)) {
@@ -123,12 +124,12 @@ public class PermissionService {
             projectAccess.setCanInvite(request.getCanInvite());
         }
         
-        projectAccess = projectAccessRepository.save(projectAccess);
+        projectAccessRepository.persist(projectAccess);
 
-        User targetUser = userRepository.findById(userId).orElse(null);
+        User targetUser = userRepository.findByIdOptional(userId).orElse(null);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(currentUserId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("UPDATE")
                 .module("PERMISSION")
                 .entityId(projectAccess.getId())
@@ -139,11 +140,11 @@ public class PermissionService {
         return mapToProjectAccessResponse(projectAccess);
     }
     
-    public void revokeAccess(@NonNull UUID projectId, @NonNull UUID userId, Authentication authentication) {
+    public void revokeAccess(UUID projectId, UUID userId, SecurityIdentity authentication) {
         UUID currentUserId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
         
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
         
         if (role != Role.ADMIN && !project.getOwnerId().equals(currentUserId)) {
@@ -153,10 +154,10 @@ public class PermissionService {
         ProjectAccess projectAccess = projectAccessRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Access not found"));
 
-        User targetUser = userRepository.findById(userId).orElse(null);
+        User targetUser = userRepository.findByIdOptional(userId).orElse(null);
         activityLogService.log(ActivityLogRequest.builder()
                 .userId(currentUserId)
-                .userEmail(authentication.getName())
+                .userEmail(authentication.getPrincipal().getName())
                 .action("REVOKE")
                 .module("PERMISSION")
                 .entityId(projectAccess.getId())
@@ -167,11 +168,11 @@ public class PermissionService {
         projectAccessRepository.delete(projectAccess);
     }
 
-    public ProjectAccessResponse getUserAccess(@NonNull UUID projectId, @NonNull UUID userId, Authentication authentication) {
+    public ProjectAccessResponse getUserAccess(UUID projectId, UUID userId, SecurityIdentity authentication) {
         UUID currentUserId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
         
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
         
         if (role != Role.ADMIN && !project.getOwnerId().equals(currentUserId) && !currentUserId.equals(userId)) {
@@ -184,11 +185,11 @@ public class PermissionService {
         return mapToProjectAccessResponse(projectAccess);
     }
     
-    public UserPermissionsResponse getUserPermissions(@NonNull UUID projectId, Authentication authentication) {
+    public UserPermissionsResponse getUserPermissions(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         // Si es el owner o admin, retorna permisos completos
@@ -220,16 +221,16 @@ public class PermissionService {
     }
 
     @SuppressWarnings("null")
-    public ProjectAccessResponse getMyAccess(@NonNull UUID projectId, Authentication authentication) {
+    public ProjectAccessResponse getMyAccess(UUID projectId, SecurityIdentity authentication) {
         UUID userId = getUserIdFromAuthentication(authentication);
         Role role = getRoleFromAuthentication(authentication);
 
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRepository.findByIdOptional(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.PROJECT_NOT_FOUND));
 
         // Si es el owner o admin, retorna acceso completo
         if (role == Role.ADMIN || project.getOwnerId().equals(userId)) {
-            User currentUser = userRepository.findById(userId).orElse(null);
+            User currentUser = userRepository.findByIdOptional(userId).orElse(null);
             return new ProjectAccessResponse(
                     null,
                     projectId,
@@ -255,23 +256,17 @@ public class PermissionService {
         return mapToProjectAccessResponse(projectAccess);
     }
     
-    private UUID getUserIdFromAuthentication(Authentication authentication) {
-        String email = authentication.getName();
+    private UUID getUserIdFromAuthentication(SecurityIdentity authentication) {
+        String email = authentication.getPrincipal().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException(AppConstants.USER_NOT_FOUND));
         return user.getId();
     }
     
-    private Role getRoleFromAuthentication(Authentication authentication) {
-        return authentication.getAuthorities().stream()
+    private Role getRoleFromAuthentication(SecurityIdentity authentication) {
+        return authentication.getRoles().stream()
                 .findFirst()
-                .map(authority -> {
-                    String roleName = authority.getAuthority();
-                    if (roleName.startsWith("ROLE_")) {
-                        return Role.valueOf(roleName.substring(5));
-                    }
-                    return Role.valueOf(roleName);
-                })
+                .map(Role::valueOf)
                 .orElse(Role.INVITADO);
     }
     
@@ -279,8 +274,8 @@ public class PermissionService {
     @SuppressWarnings("null")
     private ProjectAccessResponse mapToProjectAccessResponse(ProjectAccess projectAccess) {
         // Get user information
-        User user = userRepository.findById(projectAccess.getUserId()).orElse(null);
-        User grantedByUser = userRepository.findById(projectAccess.getGrantedBy()).orElse(null);
+        User user = userRepository.findByIdOptional(projectAccess.getUserId()).orElse(null);
+        User grantedByUser = userRepository.findByIdOptional(projectAccess.getGrantedBy()).orElse(null);
 
         return new ProjectAccessResponse(
                 projectAccess.getId(),

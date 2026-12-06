@@ -4,20 +4,22 @@ package com.bisoshi.karta.common.init;
 import com.bisoshi.karta.modules.auth.model.Role;
 import com.bisoshi.karta.modules.auth.model.User;
 import com.bisoshi.karta.modules.auth.repository.UserRepository;
+import com.bisoshi.karta.security.PasswordEncoder;
+import io.quarkus.runtime.StartupEvent;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.CommandLineRunner;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.stereotype.Component;
 
-@Component
+@ApplicationScoped
 @RequiredArgsConstructor
-public class DataInitializer implements CommandLineRunner {
+public class DataInitializer {
     
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     
-    @Override
-    public void run(String... args) {
+    @Transactional
+    void onStart(@Observes StartupEvent event) {
         if (userRepository.findByEmail("admin@karta.com").isEmpty()) {
             User admin = new User();
             admin.setEmail("admin@karta.com");
@@ -26,7 +28,7 @@ public class DataInitializer implements CommandLineRunner {
             admin.setRole(Role.ADMIN);
             admin.setActive(true);
             
-            userRepository.save(admin);
+            userRepository.persist(admin);
             System.out.println("========================================");
             System.out.println("USUARIO ADMIN CREADO EXITOSAMENTE");
             System.out.println("Email: admin@karta.com");

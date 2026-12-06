@@ -29,9 +29,9 @@ services:
     env_file:
       - .env
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/karta_db
-      SPRING_DATASOURCE_USERNAME: karta_user
-      SPRING_DATASOURCE_PASSWORD: karta_password
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/karta_db
+      QUARKUS_DATASOURCE_USERNAME: karta_user
+      QUARKUS_DATASOURCE_PASSWORD: karta_password
       JWT_SECRET: ${JWT_SECRET} # Required: Generate a strong secret key
       JWT_EXPIRATION: 86400000  # 24 hours in milliseconds
     depends_on:
